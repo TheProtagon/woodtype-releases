@@ -1,0 +1,1529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Woodtype: a small, cozy Markdown editor</title>
+<meta name="description" content="A small, cozy Markdown editor for Windows. What you see is what you get." />
+<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#262522" media="(prefers-color-scheme: dark)" />
+<link rel="icon" href="favicon.ico" />
+<link rel="preload" href="fonts/source-serif-4-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+<style>
+@font-face { font-family: "Source Serif 4"; font-weight: 200 900; font-display: swap; src: url("fonts/source-serif-4-latin-opsz-normal.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk"; font-weight: 100 900; font-display: swap; src: url("fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2"); }
+/* These two are only fetched once the demo needs them. */
+@font-face { font-family: "Source Serif 4"; font-style: italic; font-weight: 200 900; font-display: swap; src: url("fonts/source-serif-4-latin-opsz-italic.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 100 800; font-display: swap; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); }
+
+/* The colours of the app itself, from ui/src/style.css. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#faf9f5, #262522);
+  --surface: light-dark(#f1eee5, #302e2a);
+  --raised: light-dark(#fffefb, #34322e);
+  --ink: light-dark(#2b2a27, #ebe7dd);
+  --ink-soft: light-dark(#5f5b52, #bbb5a8);
+  --ink-faint: light-dark(#6d695f, #a29c8f);
+  --line: light-dark(#e3dfd3, #403d38);
+  --accent: light-dark(#a94b2a, #e59272);
+  --accent-ink: light-dark(#fffdf9, #2a1a13);
+  --accent-soft: light-dark(#f6e8df, #46342b);
+  --added: light-dark(#38693a, #9dc79a);
+  --added-soft: light-dark(#e5eedd, #323d2f);
+  --removed: light-dark(#a33a2c, #eb9c8d);
+  --removed-soft: light-dark(#f7e4de, #452f2a);
+  --select: light-dark(#f0d9c9, #5b4336);
+  --shadow: light-dark(rgb(60 45 25 / 0.16), rgb(0 0 0 / 0.45));
+  --text: "Source Serif 4", Georgia, serif;
+}
+* { box-sizing: border-box; margin: 0; }
+body {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  grid-template-columns: min(38rem, 100%);
+  gap: clamp(0.8rem, 3dvh, 1.8rem);
+  height: 100vh;
+  height: 100dvh;
+  padding: 1rem 1.25rem;
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.45 "Hanken Grotesk", "Segoe UI", sans-serif;
+}
+svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Name */
+
+.brand { text-align: center; }
+h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  font: 600 clamp(2.2rem, 7dvh, 3.25rem)/1.1 var(--text);
+  letter-spacing: -0.016em;
+}
+h1 svg { height: 1.15em; }
+.brand p { margin-top: 0.6rem; color: var(--ink-soft); font-size: 1.0625rem; }
+
+/* The stage: the window, and what its writer is thinking */
+
+#stage { position: relative; z-index: 1; width: 100%; user-select: none; cursor: default; }
+.thought {
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  height: 3.4rem;
+  margin-bottom: 1rem;
+}
+.thought p {
+  position: relative;
+  max-width: 100%;
+  padding: 0.4rem 1.1rem;
+  border-radius: 1.4rem;
+  background: var(--accent-soft);
+  font: 1rem/1.3 var(--text);
+  text-align: center;
+  text-wrap: pretty;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.thought p::before, .thought p::after { content: ""; position: absolute; border-radius: 50%; background: inherit; }
+.thought p::before { width: 0.6rem; height: 0.6rem; left: 50%; bottom: -0.45rem; }
+.thought p::after { width: 0.32rem; height: 0.32rem; left: calc(50% - 0.35rem); bottom: -0.9rem; }
+.thought.on p { opacity: 1; }
+@keyframes pop { from { opacity: 0; scale: 0.8; } }
+
+/* With room beside the window, thoughts go there. */
+@media (min-width: 70rem) and (min-height: 30.01rem) {
+  /* The name keeps to the top, and the window takes the room there is, less that of the bubble. */
+  body {
+    --stage: min(50rem, 100vw - 25.5rem);
+    grid-template: auto auto auto 1fr / var(--stage);
+    align-content: stretch;
+    padding-block: clamp(0.8rem, 2.5dvh, 1.8rem);
+  }
+  .brand, .get { align-self: start; }
+  .doc { --size: 1.125rem; }
+  .thought { position: absolute; bottom: 52%; left: calc(100% + 1.9rem); width: min(14rem, (100vw - var(--stage)) / 2 - 2.4rem); height: auto; margin: 0; justify-items: start; }
+  .thought p { padding: 0.8rem 1.1rem; border-radius: 1.6rem; font-size: 1.0625rem; text-align: left; }
+  .thought p::before { width: 0.85rem; height: 0.85rem; left: -0.65rem; bottom: 0.1rem; }
+  .thought p::after { width: 0.45rem; height: 0.45rem; left: -1.25rem; bottom: -0.45rem; }
+}
+
+/* Fixed in height, so that nothing on the page moves while the text grows. */
+.windows { display: flex; gap: 0.6rem; height: clamp(13.5rem, 100dvh - 24.2rem, 23rem); }
+@media (min-width: 70rem) { .windows { height: clamp(13rem, min(100dvh - 19.5rem, 50dvh + 5.75rem), 40rem); } }
+.window {
+  position: relative;
+  flex: 1 1 0;
+  display: grid;
+  grid-template: 2.5rem minmax(0, 1fr) / minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: 0 1rem 3rem var(--shadow);
+  font-size: 0.875rem;
+  text-align: left;
+  transition: background-color 0.3s, color 0.3s;
+}
+.window.opening { animation: open 0.28s ease-out; }
+@keyframes open { from { opacity: 0; scale: 0.94; } }
+.window.off { scale: 1 0.004; opacity: 0; transition: scale 0.16s ease-in, opacity 0.1s 0.14s; }
+.bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 0.5rem 0 1.1rem; color: var(--ink-soft); }
+.name, .status, .controls { transition: opacity 0.4s; }
+.name { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+.unsaved { width: 0.44rem; height: 0.44rem; border-radius: 50%; background: var(--accent); }
+.window:not(.dirty) .unsaved { display: none; }
+.linked { padding: 0.05rem 0.5rem; border-radius: 1rem; background: var(--accent-soft); color: var(--accent); font-size: 0.75rem; }
+.windows:not(.pair) .linked { display: none; }
+.controls { display: flex; gap: 0.3rem; }
+.controls span { display: grid; place-items: center; width: 1.9rem; height: 1.4rem; border-radius: 0.4rem; background: var(--surface); color: var(--ink-soft); }
+.controls svg { width: 0.85rem; stroke-width: 1.15; }
+.controls .dots { stroke-width: 2.2; }
+.typing .name { opacity: 0.45; }
+.typing .controls, .typing .status { opacity: 0; }
+@media (max-width: 40rem) {
+  .windows { height: clamp(13rem, 100dvh - 25.9rem, 23rem); }
+  .windows.pair { flex-direction: column; }
+  .pair .window { grid-template-rows: 2rem minmax(0, 1fr); }
+  .pair .status { display: none; }
+  .pair .doc td, .pair .doc th { padding-block: 0.12em; }
+}
+
+/* The document, after ui/src/preview/preview.css */
+
+.scroller { --side: clamp(1.7rem, 7vw, 3rem); position: relative; overflow: hidden; border-radius: 0 0 0.8rem 0.8rem; }
+.doc { padding: clamp(0.25rem, 2dvh, 1.2rem) var(--side) 16rem; font: var(--size, 1.0625rem)/1.6 var(--text); transition: opacity 0.25s; }
+.pair .scroller { --side: 1.7rem; }
+.clearing .doc { opacity: 0; }
+.doc > div { position: relative; min-height: 1.6em; overflow-wrap: anywhere; }
+.doc .h { font-weight: 600; line-height: 1.3; min-height: 1.3em; }
+.doc .h1 { font-size: 1.8em; margin-bottom: 0.12em; letter-spacing: -0.016em; }
+.doc .h2 { font-size: 1.4em; letter-spacing: -0.012em; }
+.mark { color: var(--ink-faint); font-weight: 400; }
+.doc b { font-weight: 650; }
+.doc s { color: var(--ink-soft); text-decoration-color: var(--ink-faint); }
+.link { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+.selected { background: var(--select); }
+.hit { background: var(--accent-soft); border-radius: 0.2rem; }
+.hit.current { background: var(--select); box-shadow: 0 0 0 1.5px var(--accent); }
+.item { padding-left: calc(1.65em * (1 + var(--depth))); }
+.lead { position: absolute; margin-left: -1.55em; color: var(--accent); }
+.box { width: 0.95em; height: 0.95em; margin-top: 0.33em; border: 1.5px solid var(--ink-faint); border-radius: 0.28em; }
+.done { color: var(--ink-faint); text-decoration: line-through; }
+.done .box { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100%; }
+.quote { padding-left: 1.15em; border-left: 3px solid color-mix(in srgb, var(--accent) 42%, var(--page)); color: var(--ink-soft); }
+.rule { background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+.doc table { border-collapse: collapse; margin: 0.3rem 0; font-size: 0.9em; line-height: 1.5; }
+.doc td, .doc th { padding: 0.3em 1.6em 0.3em 0; border-bottom: 1px solid var(--line); text-align: left; }
+.doc th { font: 600 0.9em "Hanken Grotesk", sans-serif; color: var(--ink-soft); border-color: var(--ink-faint); }
+.doc tr:last-child td { border: 0; }
+.picture svg { stroke: none; width: 100%; height: auto; max-height: 13.5rem; margin: 0.4rem 0; border-radius: 8px; }
+.code { padding: 0 1rem; background: color-mix(in srgb, var(--ink) 5%, transparent); font: 0.8em/1.6 "JetBrains Mono", Consolas, monospace; white-space: pre-wrap; }
+.code.first { padding-top: 0.6rem; border-radius: 10px 10px 0 0; }
+.code.last { padding-bottom: 0.6rem; border-radius: 0 0 10px 10px; }
+.source { font: 0.8em/1.6 "JetBrains Mono", Consolas, monospace; }
+.short { padding: 0.12em 0.34em; border-radius: 5px; background: color-mix(in srgb, var(--ink) 7%, transparent); font: 0.84em "JetBrains Mono", Consolas, monospace; }
+.code small { float: right; font: 0.75rem/1 "Hanken Grotesk", sans-serif; color: var(--ink-faint); }
+.tok-comment { color: light-dark(#8b8577, #938c7e); }
+.tok-keyword { color: light-dark(#a3492c, #e39a7c); }
+.tok-number { color: light-dark(#96631a, #dfb26b); }
+.tok-string { color: light-dark(#5d7038, #b3c184); }
+.tok-function { color: light-dark(#7a4e80, #cfa6d2); }
+.added-line { background: var(--added-soft); box-shadow: -0.4rem 0 0 var(--added-soft), 0.4rem 0 0 var(--added-soft); }
+.removed-line { background: var(--removed-soft); box-shadow: -0.4rem 0 0 var(--removed-soft), 0.4rem 0 0 var(--removed-soft); }
+.caret { position: relative; }
+.caret::after { content: ""; position: absolute; left: -1px; top: 0.14em; width: 2px; height: 1.15em; border-radius: 1px; background: var(--accent); animation: blink 1.1s steps(1) infinite; }
+.typing .caret::after { animation: none; }
+@keyframes blink { 50% { opacity: 0; } }
+.fog span { position: absolute; left: 0; width: calc(var(--side) - 0.5rem); translate: 0 -50%; text-align: right; font: 0.72rem/1 "JetBrains Mono", Consolas, monospace; color: var(--ink-faint); transition: opacity 0.14s linear, color 0.14s; }
+.fog .here { color: var(--ink); font-weight: 700; }
+
+.status { position: absolute; right: 0.6rem; bottom: 0.4rem; display: flex; gap: 0.7rem; padding: 0.1rem 0.5rem; border-radius: 0.5rem; background: var(--page); color: var(--ink-faint); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.status b { font-weight: 400; color: var(--accent); }
+.with-history .status { display: none; }
+.with-history .caret { visibility: hidden; }
+
+/* Things that open in the window. Those not in use are not there at all. */
+
+.keys {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 0.9rem;
+  translate: -50% 0.4rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--raised);
+  box-shadow: 0 0.4rem 1.4rem var(--shadow);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.18s, translate 0.18s;
+}
+.keys.on { opacity: 1; translate: -50% 0; }
+
+.popup { border: 1px solid var(--line); border-radius: 0.8rem; background: var(--raised); box-shadow: 0 0.6rem 2rem var(--shadow); }
+.menu { position: absolute; z-index: 3; top: 2.3rem; right: 0.5rem; width: 14rem; padding: 0.35rem; }
+.menu div { display: flex; justify-content: space-between; padding: 0.3rem 0.6rem; border-radius: 0.5rem; }
+.menu kbd { font: 0.8rem/1.5 "Hanken Grotesk", sans-serif; color: var(--ink-faint); }
+.menu .over { background: var(--surface); }
+.menu hr { margin: 0.3rem 0.6rem; border: 0; border-top: 1px solid var(--line); }
+.menu .themes { gap: 0.2rem; padding: 0; }
+.menu .themes span { flex: 1; padding: 0.3rem; border-radius: 0.5rem; text-align: center; color: var(--ink-soft); }
+.menu .themes .chosen { background: var(--accent-soft); color: var(--accent); }
+
+.find { position: absolute; z-index: 3; top: 2.6rem; right: 0.8rem; display: grid; gap: 0.3rem; width: min(20rem, 100% - 1.6rem); padding: 0.35rem; }
+.find div { display: flex; align-items: center; gap: 0.3rem; }
+.find span { flex: 1; min-height: 2em; padding: 0.3rem 0.6rem; border-radius: 0.5rem; background: var(--surface); }
+.find .empty { color: var(--ink-faint); }
+.find small { min-width: 3.4rem; text-align: center; font-size: 0.8rem; color: var(--ink-faint); }
+.find i { padding: 0.3rem 0.6rem; font-style: normal; color: var(--ink-soft); }
+
+.history { display: flex; flex-direction: column; width: 12rem; border-left: 1px solid var(--line); animation: pop 0.2s; }
+.history h2 { padding: 0.2rem 1.1rem 0.3rem; font: 600 1.1rem/1.4 var(--text); }
+.history div { display: flex; gap: 0.6rem; margin: 0 0.5rem; padding: 0.25rem 0.65rem; border-radius: 0.5rem; font-variant-numeric: tabular-nums; }
+.history div span { flex: 1; }
+.history .day { color: var(--ink-faint); font-size: 0.78rem; }
+.history .chosen { background: var(--accent-soft); color: var(--accent); }
+.history i { font-style: normal; font-size: 0.8rem; color: var(--added); }
+.history i + i { color: var(--removed); }
+.history .button { margin: auto 0.8rem 0.8rem; }
+@media (max-width: 40rem) {
+  .window.with-history { grid-template-rows: 2.5rem minmax(0, 1fr) auto; }
+  .history { grid-column: 1 / -1; width: auto; border: 0; border-top: 1px solid var(--line); padding: 0.3rem 0 0.4rem; }
+  .history h2, .history .day { display: none; }
+  .history div { padding-block: 0.1rem; }
+  .history .button { margin: 0.3rem 0.8rem 0; padding: 0.3rem; }
+}
+
+.button { padding: 0.45rem 1rem; border-radius: 0.5rem; text-align: center; box-shadow: inset 0 0 0 1px var(--line); }
+.button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 550; box-shadow: none; }
+.shade { position: absolute; z-index: 5; inset: 0; display: grid; place-items: center; border-radius: 0.8rem; background: light-dark(rgb(75 62 45 / 0.22), rgb(0 0 0 / 0.45)); }
+.dialog { width: min(24rem, 100% - 1.5rem); padding: 1.1rem 1.2rem; animation: pop 0.2s; }
+.dialog h2 { font: 600 1.2rem/1.3 var(--text); }
+.dialog p { margin: 0.4rem 0 0.9rem; color: var(--ink-soft); }
+.dialog div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.drop { position: absolute; z-index: 5; inset: 0.7rem; display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: 0.8rem; background: color-mix(in srgb, var(--page) 86%, transparent); color: var(--accent); font: 1.4rem var(--text); }
+
+.pointer { position: absolute; z-index: 9; left: 0; top: 0; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+.pointer.on { opacity: 1; }
+.pointer svg { width: 1.3rem; stroke: #fff; fill: #1d1c1a; stroke-width: 1.2; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35)); transition: scale 0.1s; transform-origin: 0 0; }
+.pointer.press svg { scale: 0.78; }
+.pointer span { position: absolute; left: 0.9rem; top: 1.1rem; padding: 0.35rem 0.8rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--raised); box-shadow: 0 0.4rem 1.4rem var(--shadow); font-size: 0.875rem; white-space: nowrap; }
+.pointer span:empty { display: none; }
+
+/* Which story, and one dot for each of its scenes */
+
+.below { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 1.2rem; }
+.stories { display: flex; }
+.stories button { padding: 0.15rem 0.5rem; border: 0; border-radius: 0.4rem; background: none; color: var(--ink-faint); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.stories button:hover { color: var(--ink); }
+.stories [aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+.stories button:focus-visible { outline: 2px solid var(--accent); }
+
+.scenes { display: flex; align-items: center; min-height: 1.5rem; }
+.scenes button { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 0.5rem; background: none; color: var(--ink-faint); cursor: pointer; }
+.scenes button::before { content: ""; width: 0.4rem; height: 0.4rem; border-radius: 1rem; background: currentColor; opacity: 0.45; transition: width 0.25s, opacity 0.25s; }
+.scenes button:hover::before { opacity: 1; }
+.scenes [aria-current]::before { width: 1rem; background: var(--accent); opacity: 1; }
+.scenes .pause::before { content: none; }
+.scenes .pause:hover { color: var(--ink); }
+.scenes svg { width: 0.8rem; stroke-width: 2; }
+.scenes button:focus-visible { outline: 2px solid var(--accent); }
+
+/* Download */
+
+.get { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.6rem 1rem; color: var(--ink-soft); font-size: 0.9375rem; }
+.get a { padding: 0.65rem 1.5rem; border-radius: 0.6rem; background: var(--accent); color: var(--accent-ink); font-size: 1rem; font-weight: 550; text-decoration: none; }
+.get a:hover { filter: brightness(1.07); }
+.get .coffee { padding: 0.3rem 0; background: none; color: inherit; font-size: inherit; font-weight: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 0.25em; }
+.get .coffee:hover { color: var(--ink); filter: none; }
+.get a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 30rem) {
+  .doc { font-size: 1rem; }
+  .pair .controls span:not(:last-child) { display: none; }
+  .doc .h1 { font-size: 1.55em; }
+  .doc .h2 { font-size: 1.25em; }
+}
+/* A phone on its side: the window moves beside the name. */
+@media (max-height: 30rem) and (min-width: 35rem) {
+  body { grid-template-columns: auto minmax(0, 34rem); column-gap: 2rem; row-gap: 1rem; padding-block: 0.5rem; }
+  #stage { grid-area: 1 / 2 / 4 / 3; align-self: center; }
+  .brand { align-self: end; }
+  .get { grid-area: 2 / 1; max-width: 19rem; }
+  .below { grid-area: 3 / 1; }
+  .thought { height: 2.6rem; margin-bottom: 0.9rem; }
+  .windows { height: min(17rem, 100dvh - 5rem); }
+  h1 { font-size: 2rem; }
+  .brand p { font-size: 0.9375rem; }
+  .doc { font-size: 1rem; }
+}
+</style>
+</head>
+<body>
+  <header class="brand">
+    <h1>
+      <svg viewBox="522 184 314 270" aria-hidden="true">
+        <path d="M604 440V313a75 75 0 0 1 150 0v127z" fill="var(--accent)" stroke="none" opacity=".16" />
+        <path d="M564 440V308a115 115 0 0 1 230 0v132M531 444h296" stroke-width="12" />
+        <path d="M681 278c9 42 50 67 50 104 0 20-9 32-19 40h-66c-12-9-19-24-19-42 0-25 16-35 24-53 4 11 9 17 17 19 0-26 3-48 13-68z" fill="var(--accent)" stroke="none" />
+        <path d="M681 351c4 19 24 29 24 51 0 10-4 17-8 21h-37c-5-6-7-13-7-21 0-14 8-20 12-28 2 5 5 8 9 9-1-13 1-23 7-32z" fill="light-dark(#f2b27c, #ffd3a1)" stroke="none" />
+        <path d="M630 423l98 14M728 423l-98 14" stroke="light-dark(#7c5a48, #b08c74)" stroke-width="14" />
+      </svg>
+      Woodtype
+    </h1>
+    <p>A small, cozy Markdown editor.</p>
+  </header>
+
+  <p class="unseen">
+    An animated demo shows Woodtype in use, by a student with biology notes and by a developer with a software guide. It formats Markdown as you type and shows the symbols only at the cursor:
+    headings, bold, italic, strikethrough, links, lists, tasks, quotes, dividers, tables, pictures and coloured code.
+    It has find, line numbers near the mouse, a word count, light and dark themes, saved history, linked windows,
+    files opened by dropping them on the window, and recovery of unsaved text after a crash.
+  </p>
+  <div id="stage" aria-hidden="true">
+    <div class="thought"><p></p></div>
+    <div class="windows">
+      <div class="window">
+        <div class="bar">
+          <span class="name"><span class="file">heart.md</span><i class="unsaved"></i><span class="linked">linked</span></span>
+          <span class="controls">
+            <span class="more"><svg class="dots" viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" /></svg></span>
+            <span><svg viewBox="0 0 16 16"><path d="M3.5 8.5h9" /></svg></span>
+            <span><svg viewBox="0 0 16 16"><path d="M4 4h8v8H4z" /></svg></span>
+            <span><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg></span>
+          </span>
+        </div>
+        <!-- The finished document, shown as it is when there is no script or no wish for motion. -->
+        <div class="scroller"><div class="doc"><div class="h h1">The heart</div><div>It is <em>two</em> pumps, side by side.</div><div></div><div>Blood arrives in an <b>atrium</b> and leaves from a ventricle.</div><div></div><div>Test yourself with the <span class="link">questions</span>.</div></div><div class="fog"></div></div>
+        <span class="status"><b></b><span class="words">25 words</span></span>
+        <span class="keys"></span>
+      </div>
+    </div>
+    <div class="pointer"><svg viewBox="0 0 16 20"><path d="M1.5 1.5v14l3.6-3.2 2.3 5.4 2.6-1.1-2.3-5.3h4.9z" /></svg><span></span></div>
+  </div>
+  <div class="below">
+    <div class="stories" role="group" aria-label="Demo story"></div>
+    <nav class="scenes" aria-label="Demo scenes"></nav>
+  </div>
+
+  <template id="sketch">
+    <svg viewBox="0 0 480 150" preserveAspectRatio="xMidYMid slice" stroke="none">
+      <path fill="#f3c9a0" d="M0 0h480v150H0z" /><path fill="#7f5a50" d="M0 120h480v30H0z" />
+      <path fill="none" stroke="#3f3a33" stroke-width="7" stroke-linecap="round" d="M196 58c0-42 78-42 78 0" />
+      <path fill="#a94b2a" d="M182 120c-10-30 4-64 53-64s63 34 53 64zM286 82l34-20 8 9-38 34z" />
+      <path fill="#7c3520" d="M205 57h60v7h-60z" /><circle cx="235" cy="50" r="6" fill="#3f3a33" />
+      <path fill="none" stroke="#fdf0d8" stroke-width="5" stroke-linecap="round" d="M336 52c-8-10 8-16 0-26M352 46c-8-10 8-16 0-26" />
+      <circle cx="96" cy="78" r="32" fill="#fdf0d8" /><path fill="none" stroke="#3f3a33" stroke-width="5" stroke-linecap="round" d="M96 60v18l13 9" />
+      <path fill="#fdf0d8" d="M388 92h44v16c0 16-44 16-44 0z" /><path fill="none" stroke="#fdf0d8" stroke-width="5" d="M431 96c14-2 14 14-1 13" />
+    </svg>
+  </template>
+
+  <template id="heart">
+    <svg viewBox="0 0 480 150" stroke="none">
+      <path fill="#6f8fa3" d="M240 142C168 112 156 42 196 31c24-6 40 8 44 24z" /><path fill="#b9533a" d="M240 142c72-30 84-100 44-111-24-6-40 8-44 24z" />
+      <path fill="none" stroke="#fdf0d8" stroke-width="4" stroke-linecap="round" d="M240 55v84" />
+      <path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M170 60h-42m9-7-9 7 9 7M310 60h42m-9-7 9 7-9 7" />
+      <g fill="currentColor" font-size="15"><text x="118" y="58" text-anchor="end">Right side</text><text x="118" y="77" text-anchor="end">to the lungs</text><text x="362" y="58">Left side</text><text x="362" y="77">to the body</text></g>
+    </svg>
+  </template>
+
+  <div class="get">
+    <a href="https://github.com/TheProtagon/woodtype-releases/releases/latest/download/woodtype.exe">Download</a>
+    <span>Free · 3 MB · Windows</span>
+    <a class="coffee" href="https://buymeacoffee.com/impuls1ve">Buy me a coffee</a>
+  </div>
+
+<script>
+// A tiny stand-in for the editor, and a story told with it. It holds real Markdown and a cursor,
+// and like the app shows the symbols of a piece only while the cursor or selection touches it.
+(() => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  if (still.matches) return;
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const make = (tag, className = "", ...children) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.append(...children);
+    return node;
+  };
+  const stage = $("#stage");
+  const windows = $(".windows");
+  const main = $(".window");
+  const scroller = $(".scroller", main);
+  const pointer = $(".pointer");
+  const thought = $(".thought");
+  const keys = $(".keys", main);
+
+  // ---- The document ---------------------------------------------------------------------
+
+  let text = "";
+  let from = 0, to = 0; // These differ while something is selected.
+  let hits = []; // What find has found: { from, to, current }
+  let tint = {}; // Classes for whole lines, by number, when looking at an old version.
+  let second = null; // The linked window, while there is one.
+  let active = main; // The window that has the cursor.
+
+  const PIECES = /(\*\*)(.+?)\*\*|(\*)([^*]+?)\*|(~~)(.+?)~~|(\[)([^\]]+)\]\([^)]+\)|(`)([^`]+)`/g;
+  const TAGS = { "**": "b", "*": "em", "~~": "s", "[": "span", "`": "span" };
+  const TOKENS = [
+    ["comment", /\/\/.*/y],
+    ["string", /"[^"]*"/y],
+    ["keyword", /\b(?:const|if|true)\b/y],
+    ["number", /\b\d+\b/y],
+    ["function", /\b\w+(?=\()/y],
+  ];
+
+  /** Turns the text into rows. `cursor` says whether this window has the cursor. */
+  function render(cursor) {
+    let waiting = cursor && from === to; // The cursor still has to be put somewhere.
+    const touched = (a, b) => cursor && from <= b && to >= a;
+
+    /** Adds `source`, which starts at `base` in the text, to `row`. */
+    function inline(row, source, base) {
+      const caret = () => {
+        waiting = false;
+        row.append(make("span", "caret"));
+      };
+      const put = (a, b, className = "", tag = "span") => {
+        const edges = [from, to, ...hits.flatMap((h) => [h.from, h.to])].map((at) => at - base);
+        const cuts = [...new Set([a, ...edges.filter((c) => c > a && c < b), b])].sort((x, y) => x - y);
+        for (let i = 0; i < cuts.length; i++) {
+          const [x, y] = [cuts[i], cuts[i + 1]];
+          if (waiting && x === from - base && (x < b || a === b)) caret();
+          if (y === undefined) break;
+          const span = make(tag, className, source.slice(x, y));
+          if (cursor && from < to && x >= from - base && y <= to - base) span.classList.add("selected");
+          const hit = hits.find((h) => x >= h.from - base && y <= h.to - base);
+          if (hit) span.classList.add("hit", ...(hit.current ? ["current"] : []));
+          row.append(span);
+        }
+      };
+      let done = 0;
+      for (const m of source.matchAll(PIECES)) {
+        const [a, b] = [m.index, m.index + m[0].length];
+        const symbol = m[1] ?? m[3] ?? m[5] ?? m[7] ?? m[9];
+        const inside = m[2] ?? m[4] ?? m[6] ?? m[8] ?? m[10];
+        const [start, end] = [a + symbol.length, a + symbol.length + inside.length];
+        const shown = touched(base + a, base + b);
+        put(done, a);
+        if (shown) put(a, start, "mark");
+        put(start, end, { "[": "link", "`": "short" }[symbol], TAGS[symbol]);
+        if (shown) put(end, b, "mark");
+        done = b;
+      }
+      put(done, source.length);
+      if (waiting && from === base + source.length) caret();
+    }
+
+    function code(line) {
+      const row = [];
+      for (let at = 0; at < line.length; ) {
+        let found = null;
+        for (const [name, pattern] of TOKENS) {
+          pattern.lastIndex = at;
+          const m = pattern.exec(line);
+          if (m) { found = make("span", `tok-${name}`, m[0]); break; }
+        }
+        found ??= line[at];
+        row.push(found);
+        at += (found.textContent ?? found).length;
+      }
+      return row;
+    }
+
+    const rows = [];
+    const lines = text.split("\n");
+    let start = 0;
+    for (let n = 0; n < lines.length; n++) {
+      const line = lines[n];
+      const row = make("div");
+      row.dataset.line = n + 1;
+      let m;
+      if (line.startsWith("|")) {
+        let last = n;
+        while (lines[last + 1]?.startsWith("|")) last++;
+        // With the cursor in it, a table shows as it is written.
+        if (touched(start, start + lines.slice(n, last + 1).join("\n").length)) {
+          for (; n <= last; n++) {
+            const source = make("div", "source");
+            source.dataset.line = n + 1;
+            inline(source, lines[n], start);
+            rows.push(source);
+            start += lines[n].length + 1;
+          }
+          n--;
+          continue;
+        }
+        const table = make("table");
+        for (let k = 0; lines[n]?.startsWith("|"); k++, n++) {
+          if (k !== 1) {
+            const tr = make("tr");
+            let at = start + 1;
+            for (const cell of lines[n].slice(1, -1).split("|")) {
+              const td = make(k ? "td" : "th");
+              inline(td, cell.trim(), at + 1);
+              tr.append(td);
+              at += cell.length + 1;
+            }
+            table.append(tr);
+          }
+          start += lines[n].length + 1;
+        }
+        n--;
+        row.append(table);
+        rows.push(row);
+        continue;
+      }
+      if (line.startsWith("```")) {
+        const last = lines.indexOf("```", n + 1);
+        const shown = touched(start, start + lines.slice(n, last + 1).join("\n").length);
+        for (; n <= last; n++) {
+          const piece = make("div", "code");
+          piece.dataset.line = n + 1;
+          const words = lines[n];
+          if (n === last || words === line) {
+            piece.classList.add(n === last ? "last" : "first");
+            piece.append(shown ? make("span", "mark", words) : n === last ? "" : make("small", "", words.slice(3)));
+          } else if (waiting && from >= start && from <= start + words.length) {
+            waiting = false;
+            piece.append(...code(words.slice(0, from - start)), make("span", "caret"), ...code(words.slice(from - start)));
+          } else piece.append(...code(words));
+          if (tint[n]) piece.classList.add(tint[n]);
+          rows.push(piece);
+          start += words.length + 1;
+        }
+        n--;
+        continue;
+      }
+      if ((m = /^!\[.*\]\((.*)\.svg\)$/.exec(line))) {
+        row.className = "picture";
+        row.append($(`#${m[1]}`).content.cloneNode(true));
+      } else if ((m = /^(#{1,2} )(.*)$/.exec(line))) {
+        row.className = `h h${m[1].length - 1}`;
+        if (touched(start, start + line.length)) row.append(make("span", "mark", m[1]));
+        inline(row, m[2], start + m[1].length);
+      } else if ((m = /^(\s*)- (\[[ x]\] )?(.*)$/.exec(line))) {
+        row.className = m[2] === "[x] " ? "item done" : "item";
+        row.style.setProperty("--depth", m[1].length / 2);
+        row.append(m[2] ? make("span", "lead box") : make("span", "lead", "•"));
+        inline(row, m[3], start + line.length - m[3].length);
+      } else if ((m = /^> (.*)$/.exec(line))) {
+        row.className = "quote";
+        inline(row, m[1], start + 2);
+      } else if (line === "---" && !touched(start, start + 3)) {
+        row.className = "rule";
+      } else inline(row, line, start);
+      if (tint[n]) row.classList.add(tint[n]);
+      rows.push(row);
+      start += line.length + 1;
+    }
+    return rows;
+  }
+
+  function draw() {
+    for (const each of second ? [main, second] : [main]) $(".doc", each).replaceChildren(...render(each === active));
+    const words = text.replace(/\]\([^)]*\)/g, "").match(/[\p{L}\d’']+/gu)?.length ?? 0;
+    for (const count of windows.querySelectorAll(".words")) count.textContent = `${words} ${words === 1 ? "word" : "words"}`;
+    // Keep the cursor in sight.
+    const caret = $(".caret", active);
+    if (!caret) return;
+    const view = $(".scroller", active);
+    const box = view.getBoundingClientRect();
+    const at = caret.getBoundingClientRect();
+    const low = Math.max(box.top + 30, box.bottom - Math.min(56, box.height * 0.2));
+    if (at.bottom > low) view.scrollTop += at.bottom - low;
+    else if (at.top < box.top) view.scrollTop -= box.top - at.top + 16;
+  }
+
+  const select = (a, b = a) => ([from, to] = [a, b], draw());
+  const after = (words) => text.indexOf(words) + words.length;
+  const change = (old, next) => (text = text.replace(old, () => next));
+  function insert(words) {
+    text = text.slice(0, from) + words + text.slice(to);
+    select(from + words.length);
+  }
+
+  // ---- Time -----------------------------------------------------------------------------
+
+  // Going to another scene starts a new run. Whatever still waits in the old one ends there.
+  const STOP = Symbol("stop");
+  let run = 0;
+  let paused = false;
+  const SLOWER = 1.15; // Stretches every pause, keystroke and movement alike.
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  async function wait(ms) {
+    const mine = run;
+    await sleep(ms * SLOWER);
+    while (mine === run && (paused || document.hidden)) await sleep(150);
+    if (mine !== run) throw STOP;
+  }
+
+  /** Calls `step` for every frame, with how far along it is: 0 to 1. */
+  async function animate(ms, step) {
+    ms *= SLOWER;
+    const mine = run;
+    let last = performance.now();
+    for (let spent = 0; spent < ms; ) {
+      const now = await new Promise(requestAnimationFrame);
+      if (mine !== run) throw STOP;
+      if (!paused) step(Math.min(1, (spent += Math.min(50, Math.max(0, now - last))) / ms));
+      last = now;
+    }
+  }
+
+  // ---- What the writer does -------------------------------------------------------------
+
+  async function type(words, pace = 26) {
+    active.classList.add("typing");
+    for (const each of windows.children) each.classList.add("dirty");
+    for (const letter of words) {
+      insert(letter);
+      await wait(letter === "\n" ? 140 : pace + Math.random() * pace);
+    }
+    active.classList.remove("typing");
+  }
+
+  async function press(shortcut, action) {
+    keys.textContent = shortcut;
+    keys.classList.add("on");
+    await wait(420);
+    await action?.();
+    await wait(600);
+    keys.classList.remove("on");
+  }
+
+  /** Bold or italic, the way it is done by hand. */
+  async function format(word, symbol, shortcut) {
+    const at = text.indexOf(word);
+    select(at, at + word.length);
+    await wait(250);
+    await press(shortcut, () => {
+      change(word, symbol + word + symbol);
+      main.classList.add("dirty");
+      select(at + symbol.length, at + symbol.length + word.length);
+    });
+  }
+
+  /** What the writer wants or feels, never what the app does. There is time to read it first. */
+  async function think(words, time = 1100) {
+    if (thought.classList.contains("on")) {
+      thought.classList.remove("on");
+      await wait(200);
+    }
+    $("p", thought).textContent = words;
+    thought.classList.add("on");
+    await wait(time);
+  }
+  const forget = () => thought.classList.remove("on");
+
+  let mouse = null; // Where the mouse is on the stage, or null while it is away.
+
+  function putMouse(x, y) {
+    mouse = { x, y };
+    pointer.style.translate = `${x}px ${y}px`;
+    drawFog();
+  }
+
+  /** Moves the mouse to an element, or to a place in it: parts of its size, then pixels. */
+  async function point(target, x = 0.5, y = 0.5, dx = 0, dy = 0, pace = 1) {
+    const box = target.getBoundingClientRect();
+    const origin = stage.getBoundingClientRect();
+    if (!mouse) {
+      const home = windows.getBoundingClientRect();
+      putMouse(home.width * 0.7, home.bottom - origin.top + 40);
+      pointer.classList.add("on");
+    }
+    const start = mouse;
+    const end = { x: box.left - origin.left + box.width * x + dx, y: box.top - origin.top + box.height * y + dy };
+    const way = Math.hypot(end.x - start.x, end.y - start.y);
+    const bend = Math.min(26, way * 0.12); // A hand does not move in straight lines.
+    await animate((320 + way * 1.5) * pace, (t) => {
+      const eased = t * t * t * (t * (t * 6 - 15) + 10);
+      const arc = Math.sin(eased * Math.PI) * bend;
+      putMouse(
+        start.x + (end.x - start.x) * eased + (way && ((end.y - start.y) / way) * arc),
+        start.y + (end.y - start.y) * eased - (way && ((end.x - start.x) / way) * arc),
+      );
+    });
+  }
+
+  // Line numbers, by the rules of ui/src/linefog.js: the closer the mouse comes, the more it sees.
+  const [SIGHT, NEAR, FAR] = [3, 24, 72];
+  const numbers = new Map();
+
+  function drawFog() {
+    const seen = new Map();
+    const layer = $(".fog", main);
+    const view = scroller.getBoundingClientRect();
+    const origin = stage.getBoundingClientRect();
+    const rows = [...$(".doc", main).children];
+    if (mouse && !second && !$("span", pointer).textContent && !$(".extra", main)) {
+      const [x, y] = [mouse.x + origin.left, mouse.y + origin.top];
+      const column = view.left + parseFloat(getComputedStyle($(".doc", main)).paddingLeft);
+      const gap = Math.abs(x - (column - 16));
+      const at = rows.findIndex((row) => {
+        const box = row.getBoundingClientRect();
+        return y >= box.top && y < box.bottom;
+      });
+      if (gap <= FAR && at >= 0 && y > view.top && y < view.bottom) {
+        // Not a whole number, so that the next line out comes into view gradually.
+        const sight = SIGHT * Math.min(1, (FAR - gap) / (FAR - NEAR));
+        rows.forEach((row, i) => {
+          const distance = Math.abs(i - at);
+          if (distance && distance >= sight + 1) return;
+          const opacity = (1 - distance / (SIGHT + 1)) * Math.min(1, sight - distance + 1);
+          seen.set(row.dataset.line, { row, distance, opacity });
+        });
+      }
+    }
+    for (const [line, { row, distance, opacity }] of seen) {
+      let number = numbers.get(line);
+      if (!number) {
+        number = make("span", "", line);
+        number.style.opacity = 0;
+        layer.append(number);
+        numbers.set(line, number);
+        void number.offsetWidth; // So that it fades in from nothing.
+      }
+      const top = parseFloat(getComputedStyle(row).paddingTop);
+      number.style.top = `${row.offsetTop + top + Math.min(row.offsetHeight - top, 27) / 2}px`;
+      number.style.opacity = opacity;
+      number.className = distance ? "" : "here";
+    }
+    for (const [line, number] of numbers) if (!seen.has(line)) number.style.opacity = 0;
+  }
+  async function click(target, x, y) {
+    await point(target, x, y);
+    pointer.classList.add("press");
+    await wait(130);
+    pointer.classList.remove("press");
+  }
+  function letGo() {
+    pointer.classList.remove("on");
+    mouse = null;
+    drawFog();
+  }
+
+  async function glide(view, target, room = 12, ms = 420, part = 1) {
+    const row = target.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    const start = view.scrollTop;
+    const end = Math.max(0, Math.min(start + row - room, view.scrollHeight - view.clientHeight));
+    await animate(ms, (t) => {
+      const eased = ms > 500 ? (1 - Math.cos(t * Math.PI)) / 2 : 1 - (1 - t) ** 3;
+      view.scrollTop = start + (end - start) * part * eased;
+      drawFog();
+    });
+  }
+  const rowWith = (words, root = main) => [...root.querySelectorAll(".doc > div")].find((r) => r.textContent.includes(words));
+
+  function name(file, dirty = false) {
+    $(".file", main).textContent = file;
+    main.classList.toggle("dirty", dirty);
+  }
+
+  /** A question from the app. Answers with the button that has this label. */
+  function ask(title, body, ...labels) {
+    const buttons = labels.map((label, i) => make("span", i ? "button" : "button primary", label));
+    const shade = make("div", "shade extra", make("div", "dialog popup", make("h2", "", title), make("p", "", body), make("div", "", ...buttons)));
+    main.append(shade);
+    return { shade, buttons };
+  }
+
+  async function save() {
+    const notes = [...windows.querySelectorAll(".status b")];
+    await press("Ctrl + S", () => {
+      for (const each of windows.children) each.classList.remove("dirty");
+      for (const note of notes) note.textContent = "Saved";
+    });
+    await wait(500);
+    for (const note of notes) note.textContent = "";
+  }
+
+  /** Everything put away, with this document open. */
+  function open(file, contents, { dirty = false, at = contents.length } = {}) {
+    for (const extra of stage.querySelectorAll(".extra")) extra.remove();
+    second = null;
+    active = main;
+    windows.classList.remove("pair");
+    main.classList.remove("typing", "off", "opening", "with-history", "clearing");
+    main.style.colorScheme = "";
+    keys.classList.remove("on");
+    thought.classList.remove("on");
+    pointer.classList.remove("on", "press");
+    mouse = null;
+    numbers.clear();
+    $("span", pointer).textContent = "";
+    $(".status b", main).textContent = "";
+    $(".fog", main).replaceChildren();
+    [hits, tint, text] = [[], {}, contents];
+    name(file, dirty);
+    select(Math.max(0, at));
+  }
+
+  // ---- What happens in both stories ----------------------------------------------------
+
+  async function replaceEverywhere(wrong, right) {
+    const field = make("span");
+    const other = make("span", "empty", "Replace with");
+    const count = make("small");
+    const [more, all] = [make("i", "", "Replace…"), make("i", "", "All")];
+    const bar = make("div", "find popup extra", make("div", "", field, count, more));
+    await press("Ctrl + F", () => main.append(bar));
+    const find = () => {
+      hits = [...text.matchAll(new RegExp(field.textContent, "gi"))].map((m, i) => ({ from: m.index, to: m.index + m[0].length, current: !i }));
+      draw();
+      count.textContent = hits.length ? `1 of ${hits.length}` : "None";
+    };
+    for (const letter of wrong) {
+      field.textContent += letter;
+      find();
+      await wait(80);
+    }
+    await glide(scroller, $(".current", main), 130);
+    await wait(400);
+    await click(more);
+    bar.append(make("div", "", other, all));
+    other.textContent = "";
+    other.className = "";
+    for (const letter of right) {
+      other.textContent += letter;
+      await wait(60);
+    }
+    await click(all);
+    text = text.replaceAll(wrong, right);
+    main.classList.add("dirty");
+    find();
+    await wait(900);
+    bar.remove();
+    hits = [];
+    draw();
+  }
+
+  /** Over the text first, then slowly out to the margin, and up and down it to this row. */
+  async function lookForLine(row) {
+    const [line, view] = [row.getBoundingClientRect(), scroller.getBoundingClientRect()];
+    if (line.top < view.top + 40 || line.bottom > view.bottom - 70) await glide(scroller, row, view.height * 0.45);
+    await point(row, 0, 0, 150, 62);
+    await point(row, 0, 0, 40, 60, 1.7);
+    await point(row, 0, 0, 4, 40, 2.2);
+    await point(row, 0, 0, 1, -34, 2.6);
+    await point(row, 0, 0, 5, 16, 2.8);
+  }
+
+  /** The long way up to a heading, or part of it, and back to where the cursor is. */
+  function trip(heading) {
+    const home = scroller.scrollTop;
+    return {
+      up: (part = 1) => glide(scroller, rowWith(heading), 6, 1200, part),
+      async down() {
+        const start = scroller.scrollTop;
+        await animate(1200, (t) => (scroller.scrollTop = start + ((home - start) * (1 - Math.cos(t * Math.PI))) / 2));
+      },
+    };
+  }
+
+  /** Opens a linked window. Each window then keeps its own place: one at a row, one at a table. */
+  async function openLinked(file, row, heading, header) {
+    await press("Ctrl + O");
+    const { shade, buttons } = ask(`${file} is already open`, "It is open in this window. A linked window shows the same text, and edits appear in both.", "Stay here", "Open linked window");
+    await wait(700);
+    await click(buttons[1]);
+    shade.remove();
+    second = main.cloneNode(true);
+    second.classList.add("extra", "opening");
+    windows.append(second);
+    windows.classList.add("pair");
+    letGo();
+    draw();
+    const place = (view, target, more = 0) => (view.scrollTop = target.offsetTop + more - 4);
+    const table = $(".scroller", second);
+    place(scroller, rowWith(row));
+    const tall = table.clientHeight >= 170; // On a phone there is only room for the values.
+    place(table, rowWith(tall ? heading : header, second), tall ? 0 : $("tr", second).offsetHeight + 8);
+  }
+
+  /** Corrects a cell of the table in the linked window, and returns to the other one. */
+  async function correctCell(cell, at, old, next) {
+    const back = [from, text.length];
+    await click(cell, 0.8);
+    active = second;
+    select(at + old.length);
+    await wait(450);
+    select(at, at + old.length);
+    await wait(250);
+    await type(next, 110);
+    await wait(700);
+    letGo();
+    active = main;
+    select(back[0] + text.length - back[1]);
+    await wait(250);
+  }
+
+  /** Switches the theme in the menu: to dark, or to light for those who are in the dark already. */
+  async function restEyes(tired, dazzled) {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    await think(dark ? dazzled : tired);
+    await click($(".more", main));
+    const entry = (label, shortcut) => make("div", "", label, make("kbd", "", shortcut));
+    const themes = ["Auto", "Light", "Dark"].map((label) => make("span", "", label));
+    themes[0].className = "chosen";
+    const menu = make("div", "menu popup extra",
+      entry("New", "Ctrl+N"), entry("Open…", "Ctrl+O"), entry("Save", "Ctrl+S"), entry("Save as…", "Ctrl+Shift+S"), make("hr"),
+      entry("Find", "Ctrl+F"), entry("History", "Ctrl+H"), make("hr"), make("div", "themes", ...themes));
+    main.append(menu);
+    await wait(350);
+    const choice = themes[dark ? 1 : 2];
+    await click(choice);
+    themes[0].className = "";
+    choice.className = "chosen";
+    main.style.colorScheme = dark ? "light" : "dark";
+    await wait(600);
+    menu.remove();
+    letGo();
+  }
+
+  async function remove(words) {
+    const at = text.indexOf(words);
+    select(at, at + words.length);
+    await wait(350);
+    await press("Delete", () => {
+      main.classList.add("dirty");
+      insert("");
+    });
+    await save();
+  }
+
+  /** Finds a deleted section in the history and restores the version before it went. */
+  async function bringBack({ whole, heading, end, edits, versions, thought: words }) {
+    const entry = (label, added = "", removed = "") => make("div", "", make("span", "", label), make("i", "", added), make("i", "", removed));
+    const entries = [["Now"], ...versions].map((version) => entry(...version));
+    const restore = make("span", "button primary", "Restore this version");
+    const panel = make("aside", "history extra", make("h2", "", "History"), make("div", "day", "Today"), entries[0], entries[1], make("div", "day", "Yesterday"), ...entries.slice(2));
+    const choose = (i) => entries.forEach((e, k) => e.classList.toggle("chosen", k === i));
+    choose(0);
+    await press("Ctrl + H", () => {
+      main.classList.add("with-history");
+      main.append(panel);
+    });
+    text = whole;
+    const lines = text.split("\n");
+    const gone = lines.indexOf(heading);
+    const colour = (rows, name) => Object.fromEntries(rows.map((row) => [row, name]));
+    const look = async (i, colours) => {
+      await click(entries[i], 0.4);
+      choose(i);
+      tint = colours;
+      select(after(end));
+      if (!restore.isConnected) panel.append(restore);
+    };
+    await look(1, colour([gone - 1, gone, gone + 1], "removed-line"));
+    await think(words, 1300);
+    await look(2, colour(edits.map((edit) => lines.indexOf(edit)), "added-line"));
+    await wait(700);
+    await click(restore);
+    panel.remove();
+    main.classList.remove("with-history");
+    main.classList.add("dirty");
+    tint = {};
+    select(after(end));
+    letGo();
+  }
+
+  /** Redraws after a change by mouse, without moving the page. */
+  function inPlace(action) {
+    const place = scroller.scrollTop;
+    main.classList.add("dirty");
+    action();
+    draw();
+    scroller.scrollTop = place;
+  }
+  async function tick(...jobs) {
+    for (const job of jobs) {
+      await click($(".box", rowWith(job)));
+      inPlace(() => change(`[ ] ${job}`, `[x] ${job}`));
+      await wait(250);
+    }
+  }
+  async function strike(words) {
+    select(text.indexOf(words));
+    await type("~~", 70);
+    select(from + words.length);
+    await wait(200);
+    await type("~~", 70);
+  }
+
+  async function followLink(heading) {
+    const link = $(".link", main);
+    await point(link);
+    await press("Ctrl + click", async () => {
+      await click(link);
+      await glide(scroller, rowWith(heading));
+    });
+  }
+
+  async function saveAs(place, file) {
+    await press("Ctrl + S");
+    const { shade, buttons } = ask("Save as", `${place} \\ ${file}`, "Save", "Cancel");
+    await wait(500);
+    await click(buttons[0]);
+    shade.remove();
+    letGo();
+    name(file);
+    forget();
+    await wait(800);
+  }
+
+  /** From an empty window to a file dropped on it. */
+  async function dropFile(file, contents) {
+    await press("Ctrl + N", () => {
+      open("Untitled", "");
+      thought.classList.add("on");
+    });
+    $("span", pointer).textContent = file;
+    const move = point(scroller, 0.45, 0.62, 0, 0, 1.6);
+    await wait(350);
+    main.append(make("div", "drop extra", "Drop to open"));
+    await move;
+    await wait(450);
+    open(file, contents, { at: contents.length });
+    scroller.scrollTop = 0;
+  }
+
+  /** The window goes dark, and comes back with the text and a question about it. */
+  async function losePower(file, dismay, relief) {
+    await wait(1100);
+    main.classList.add("off");
+    await think(dismay, 2300);
+    main.classList.remove("off");
+    main.classList.add("opening");
+    const { shade, buttons } = ask(`${file} was restored`, "Woodtype did not close properly. This is your text from just before.", "Keep restored text", "Go back to the saved file");
+    await wait(500);
+    await think(relief, 900);
+    await click(buttons[0]);
+    shade.remove();
+    await wait(250);
+  }
+
+  async function checkLength(question, answer) {
+    await think(question, 700);
+    await point($(".words", main), 0.5, 0.9);
+    await wait(900);
+    letGo();
+    await think(answer, 2600);
+  }
+
+  /** A new list item, and moving the one just begun in or out. */
+  const item = (indent = "") => insert(`\n${indent}- [ ] `);
+  const moveIn = () => press("Tab", () => {
+    text = text.slice(0, -6) + "  - [ ] ";
+    select(text.length);
+  });
+  const moveOut = () => press("Shift + Tab", () => {
+    text = text.slice(0, -8) + "- [ ] ";
+    select(text.length);
+  });
+
+  // ---- The story ------------------------------------------------------------------------
+
+  // A student and their own notes, in the week before a biology exam. Here too everything is
+  // used because it is needed at that moment.
+
+  const STUDY = (() => {
+    const top = (chamber) => `# The heart\nIt is *two* pumps, side by side.\n\nBlood arrives in an **atrium** and leaves from a ${chamber}.\n\nTest yourself with the [questions](#questions).`;
+    const sides = (left) => `\n\n## The two sides\n| Side | Valve | Pumps to |\n|---|---|---|\n| Right | tricuspid | lungs |\n| Left | mitral | ${left} |`;
+    const vessels = (chamber, way) => `\n\n## Walls and vessels\nThe left side works harder.\nIts ${chamber} has the thicker wall.\nArteries carry blood ${way} the heart.\nVeins bring it back.`;
+    const PULSE = "\n\n## Heartbeat\nAt rest it beats about 70 times a minute.\nIn a trained runner it can be 40.\nThe sound is the valves closing.\n\n## Blood pressure\nThe higher number is the heart squeezing.\nThe lower one is the heart at rest.";
+    const CORONARY = "\n\n## Coronary arteries\nThey feed the heart muscle itself.";
+    const ASKED = ["Which valve is on the right?", "Which valve is on the left?", "Where does the left side pump to?", "Which side has the thicker wall?"];
+    const ANSWERS = ["Tricuspid.", "Mitral.", "The body.", "The left."];
+    const ANSWERED = ASKED.map((question, i) => `- ${question} ${ANSWERS[i]}`);
+    const questions = (lines) => "\n\n## Questions\n" + lines.join("\n");
+    const PLAN = "\n\n---\n\n## Before the exam\n- [ ] Read chapter 7\n  - [ ] Redraw the heart\n- [ ] Blood types\n- [ ] Answer every question\n\n> Arteries go away. Veins come back.";
+    const [TOP, VESSELS] = [top("ventricle"), vessels("ventricle", "away from")];
+    const open4 = questions(ASKED.map((question) => `- ${question}`));
+    const NOTES = TOP + sides("body") + VESSELS + PULSE + CORONARY + questions(ANSWERED) + PLAN;
+    const LEARNED = NOTES.replace("[ ] Read", "[x] Read").replace("[ ] Redraw", "[x] Redraw").replace("[ ] Answer", "[x] Answer").replace("Blood types", "~~Blood types~~");
+    const OLD = [
+      "# Circulation",
+      "![The heart](heart.svg)",
+      "| Vessel | Blood goes |", "|---|---|", "| Artery | away |", "| Vein | back |", "",
+      "```", "70 beats × 70 ml = 4,900 ml a minute", "```", "",
+      "Nearly all of my blood, every minute!",
+    ].join("\n");
+
+    return [
+      ["In the lecture", async () => {
+        open("Untitled", "");
+        main.classList.add("opening");
+        await think("She talks fast. Just get it down.", 900);
+        await type("# The heart\nIt is two pumps, side by side.", 22);
+        await think("Two! I always thought it was one.", 800);
+        await format("two", "*", "Ctrl + I");
+        select(text.length);
+        await type("\n\nBlood arrives in an atrium and leaves from a ventrical.", 22);
+        await think("Atrium. That’s the word I never remember.");
+        await format("atrium", "**", "Ctrl + B");
+        select(text.length);
+        await think("I should make myself some questions later.", 900);
+        await type("\n\nTest yourself with the [questions](#questions)", 34);
+        await wait(350);
+        await type(".");
+        await think("I’ll need this next week.", 700);
+        await saveAs("Biology", "heart.md");
+      }],
+
+      ["A week to go", async () => {
+        const start = top("ventrical");
+        open("heart.md", start);
+        await think("The exam is in a week. My plan goes below the notes.");
+        await type("\n\n---");
+        await wait(250);
+        await type("\n\n## Before the exam\n- [ ] Read chapter 7");
+        await think("Reading won’t do it. I have to draw it, too.", 800);
+        item();
+        await moveIn();
+        await type("Redraw the heart");
+        await think("What else could come up?", 700);
+        item("  ");
+        await moveOut();
+        await type("Blood types");
+        item();
+        await type("Answer every question");
+        await think("And the thing she says every single week.");
+        await type("\n\n> Arteries go away. Veins come back.");
+        await wait(500);
+        await save();
+        await wait(600);
+      }],
+
+      ["Last term’s notes", async () => {
+        open("heart.md", top("ventrical") + PLAN);
+        await think("I drew the heart once already. Last term?");
+        await dropFile("circulation.md", OLD);
+        await think("Not bad, actually. That’s one job done.", 2000);
+        await glide(scroller, $("table", main));
+        await think("So much clearer as a table. I’ll do that again.", 2100);
+        await glide(scroller, $(".code", main));
+        await think("Five litres. Every minute!", 1900);
+      }],
+
+      ["A misspelling and a mistake", async () => {
+        open("heart.md", top("ventrical") + sides("lungs") + vessels("ventrical", "to") + PULSE + CORONARY + open4 + PLAN, { at: 0 });
+        scroller.scrollTop = 0;
+        await think("It’s ventricle. I got it wrong everywhere.");
+        await replaceEverywhere("ventrical", "ventricle");
+        await think("And I noted on the bus: line 17 can’t be right.", 700);
+        const row = rowWith("Arteries carry");
+        await lookForLine(row);
+        await think("To the heart? No. Arteries go away.", 1000);
+        const at = text.indexOf("blood to the heart") + 6;
+        await click([...row.childNodes].at(-1), 0.45);
+        select(at + 2);
+        await wait(350);
+        select(at, at + 2);
+        await wait(300);
+        await type("away from", 60);
+        letGo();
+        await wait(300);
+        await save();
+        await wait(500);
+      }],
+
+      ["Testing myself", async () => {
+        const before = TOP + sides("lungs") + VESSELS + PULSE + CORONARY;
+        open("heart.md", before + open4 + PLAN);
+        const answer = async (i) => {
+          select(after(ASKED[i]));
+          await wait(200);
+          await type(` ${ANSWERS[i]}`, 50);
+        };
+        select(after(ASKED[0]));
+        await think("The right valve… tricuspid? Or mitral?", 1000);
+        const { up, down } = trip("The two sides");
+        await up();
+        await think("Tricuspid. Tricuspid, tricuspid…", 500);
+        await down();
+        await answer(0);
+        select(after(ASKED[1]));
+        await think("And the left? I keep losing my place.", 700);
+        await up(0.55);
+        await wait(250);
+        await think("I want my notes beside the questions.");
+        await openLinked("heart.md", "Questions", "The two sides", "Pumps to");
+        await think("Now test me.", 700);
+        await answer(1);
+        await think("Mitral. Yes!", 700);
+        await answer(2);
+        await think("The body. But my notes say lungs… they’re wrong!", 1200);
+        const cell = [...second.querySelectorAll("td")].at(-1);
+        await correctCell(cell, text.indexOf("mitral | lungs") + 9, "lungs", "body");
+        await answer(3);
+        await think("Four out of four. And better notes.", 700);
+        await save();
+        await wait(1100);
+      }],
+
+      ["Late at night", async () => {
+        open("heart.md", NOTES, { at: NOTES.indexOf("\n\n## Questions") });
+        scroller.scrollTop += rowWith("Coronary").getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40;
+        await restEyes("One in the morning. My eyes.", "I can’t read a thing in this sun.");
+        await think("Better.", 900);
+        await think("Coronary arteries? That won’t come up. Out.");
+        await remove(CORONARY);
+        await think("Less to learn. Bed.", 1200);
+      }],
+
+      ["Getting a topic back", async () => {
+        open("heart.md", NOTES.replace(CORONARY, ""), { at: (TOP + sides("body") + VESSELS + PULSE).length });
+        await think("The exam topics are out. Coronary arteries. Of course.", 1500);
+        await think("I had that written down. Yesterday!", 900);
+        await bringBack({
+          whole: NOTES,
+          heading: "## Coronary arteries",
+          end: "muscle itself.",
+          edits: ANSWERED,
+          versions: [["00:58", "", "−3"], ["23:20", "+5", "−5"], ["22:45", "+3", "−3"]],
+          thought: "Tired me threw it out. The one before, then.",
+        });
+        await think("I’ll never skip a topic at one in the morning again.", 900);
+        await save();
+        await wait(600);
+      }],
+
+      ["The day before", async () => {
+        open("heart.md", NOTES, { at: TOP.length });
+        scroller.scrollTop = 0;
+        await think("Tomorrow. Do I still know the answers?");
+        await followLink("Questions");
+        await think("Yes. All four.", 1100);
+        await glide(scroller, rowWith("Before the exam"), 12, 700);
+        await think("So what’s left?", 700);
+        await tick("Read chapter 7", "Redraw the heart", "Answer every question");
+        await think("Blood types aren’t on the list after all!", 900);
+        letGo();
+        await strike("Blood types");
+        select(text.length);
+        await save();
+        await wait(800);
+      }],
+
+      ["The power goes out", async () => {
+        open("heart.md", LEARNED, { at: LEARNED.indexOf("\n\n---") });
+        await think("One sentence to remember it all by.", 900);
+        await type("\n\nRight side to the lungs, left side to the bo", 50);
+        await losePower("heart.md", "No, no, no. The power! I hadn’t saved!", "Oh, thank goodness.");
+        await type("dy.", 70);
+        await save();
+        await checkLength("Short enough to read on the bus?", "Easily. I’m ready.");
+      }],
+    ];
+  })();
+
+  // The night before a release, one person writes the guide for a small tea timer. Everything is
+  // used because the writer needs it at that moment; the bubble says why.
+
+  const TOP = "# Kettle\nA tea timer that *actually* rings.\n\n**Back up your settings first.** Updating resets them.\n\nNew here? Start with [setup](#setup).";
+  const TODO = "\n\n---\n\n## Before release\n- [ ] Build\n  - [ ] Run the tests\n- [ ] Dark icon\n- [ ] Write the guide\n\n> Tea went cold again. The bell never rang.";
+  const settings = (bell) => `\n\n## Settings\n| Setting | Allowed |\n|---|---|\n| \`steep_minutes\` | 1 to 10 |\n| \`bell_volume\` | ${bell} |\n| \`keep_warm\` | true, false |`;
+  const [WRONG, RIGHT] = [settings("0 to 5"), settings("0 to 10")];
+  const use = (name, link) => `\n\n## Everyday use\nPress start and walk away. ${name} rings when it is ready.\nPick a sound you like from [all the sounds](${link}).\nAny key stops the bell. It stays quiet until your next cup.\n\n## Shortcuts\nSpace starts and stops the timer.\nEsc throws the cup away.\nThe arrow keys add or take a minute.\nM turns off every sound but the bell.\nQ puts Kettle away.`;
+  const USE = use("Kettle", "sounds.md");
+  const trouble = (name) => `\n\n## Troubleshooting\nNo bell? Turn the volume up, then restart ${name}.`;
+  const TROUBLE = trouble("Kettle");
+  const setup = (conf) => `\n\n## Setup\nMake a file called \`kettle.conf\`:\n\`\`\`ini\n${conf}\n\`\`\``;
+  const SETUP = setup("steep_minutes = 4\nbell_volume = 7\nkeep_warm = true");
+  const GUIDE = TOP + RIGHT + USE + TROUBLE + SETUP + TODO;
+  const READY = GUIDE.replace("[ ] Build", "[x] Build").replace("[ ] Run", "[x] Run").replace("Dark icon", "~~Dark icon~~").replace("[ ] Write", "[x] Write");
+  const NOTES = [
+    "# Old notes",
+    "![First sketch](sketch.svg)",
+    "| Setting | Allowed |", "|---|---|", "| `steep_minutes` | 1 to 10 |", "| `bell_volume` | 0 to 5 |", "| `keep_warm` | true, false |", "",
+    "```js", "// Ring until somebody comes", "const pause = 3;", 'if (done) ring("bell", pause);', "```", "",
+    "Try a louder bell.",
+  ].join("\n");
+
+  const BUILD = [
+    ["Starting the guide", async () => {
+      open("Untitled", "");
+      main.classList.add("opening");
+      await think("Release is tomorrow, and there’s no guide.", 1100);
+      await type("# Kettle\nA tea timer that actually rings.");
+      await think("The last one never did.", 700);
+      await format("actually", "*", "Ctrl + I");
+      select(text.length);
+      await type("\n\nBack up your settings first. Updating resets them.");
+      await think("If people read one line, it has to be this one.");
+      await format("Back up your settings first.", "**", "Ctrl + B");
+      select(text.length);
+      await think("Most will only want to get going.", 900);
+      await type("\n\nNew here? Start with [setup](#setup)", 34);
+      await wait(350);
+      await type(".");
+      await think("Better not lose this.", 700);
+      await saveAs("Kettle", "guide.md");
+    }],
+
+    ["What is left to do", async () => {
+      open("guide.md", TOP);
+      await think("My own list goes below. It’s not for readers.");
+      await type("\n\n---");
+      await wait(250);
+      await type("\n\n## Before release\n- [ ] Build");
+      await think("No build without tests.", 700);
+      item();
+      await moveIn();
+      await type("Run the tests");
+      await think("What am I forgetting?", 700);
+      item("  ");
+      await moveOut();
+      await type("Dark icon");
+      item();
+      await type("Write the guide");
+      await think("And the complaint that started all this.");
+      await type("\n\n> Tea went cold again. The bell never rang.");
+      await wait(500);
+      await save();
+      await wait(600);
+    }],
+
+    ["Last year’s notes", async () => {
+      open("guide.md", TOP + TODO);
+      await think("I wrote the settings down once. Last year?");
+      await dropFile("old-notes.md", NOTES);
+      await think("Ha, my first sketch.", 1700);
+      await glide(scroller, $("table", main));
+      await think("There. The guide needs exactly this.", 2100);
+      await glide(scroller, $(".code", main));
+      await think("And that’s still how the bell works.", 2100);
+    }],
+
+    ["An old name and a broken link", async () => {
+      open("guide.md", TOP + WRONG + use("Teapot", "suonds.md") + trouble("Teapot") + setup("") + TODO, { at: 0 });
+      scroller.scrollTop = 0;
+      await think("It isn’t called Teapot any more.");
+      await replaceEverywhere("Teapot", "Kettle");
+      await think("And my link checker says line 17 is broken.", 700);
+      const row = rowWith("Pick a sound");
+      await lookForLine(row);
+      await think("That one.", 700);
+      await click($(".link", row));
+      const at = text.indexOf("suonds");
+      select(at + 6);
+      await think("Suonds. Very professional.", 900);
+      select(at, at + 6);
+      await wait(250);
+      await type("sounds", 60);
+      letGo();
+      await wait(300);
+      await save();
+      await wait(500);
+    }],
+
+    ["Both ends of the guide at once", async () => {
+      open("guide.md", TOP + WRONG + USE + TROUBLE + setup("") + TODO, { at: (TOP + WRONG + USE + TROUBLE + setup("")).length - 4 });
+      await think("Now the setup steps.", 600);
+      await type("steep_", 50);
+      const { up, down } = trip("Settings");
+      await think("steep_time? steep_minutes? It’s in the table.", 900);
+      await up();
+      await think("Minutes. Minutes, minutes, minutes…", 500);
+      await down();
+      await type("minutes = 4\n", 50);
+      await think("And the bell? All the way up again?", 700);
+      await up(0.55);
+      await wait(250);
+      await think("No. I need both ends at once.");
+      await openLinked("guide.md", "Make a file", "Settings", "Allowed");
+      await think("There’s the table. Here are my steps.", 900);
+      await type("bell_volume = 7", 60);
+      await think("Seven… the table stops at 5. That’s wrong!", 1100);
+      await correctCell([...second.querySelectorAll("td")].find((cell) => cell.textContent === "0 to 5"), text.indexOf("0 to 5") + 5, "5", "10");
+      await type("\nkeep_warm = true", 60);
+      await think("Every name right, without looking twice.", 700);
+      await save();
+      await wait(1100);
+    }],
+
+    ["Past midnight", async () => {
+      open("guide.md", GUIDE, { at: (TOP + RIGHT + USE + TROUBLE).length });
+      scroller.scrollTop += rowWith("Troubleshooting").getBoundingClientRect().top - scroller.getBoundingClientRect().top - 40;
+      await restEyes("Past midnight. My eyes.", "I can’t read a thing in this sun.");
+      await think("Better.", 900);
+      await think("Nobody ever reads Troubleshooting. Out.");
+      await remove(TROUBLE);
+      await think("Enough for today.", 1200);
+    }],
+
+    ["Getting a section back", async () => {
+      open("guide.md", GUIDE.replace(TROUBLE, ""), { at: (TOP + RIGHT + USE).length });
+      await think("Three people already, asking why there’s no bell.", 1500);
+      await think("I had that written down. Yesterday!", 900);
+      await bringBack({
+        whole: GUIDE,
+        heading: "## Troubleshooting",
+        end: "restart Kettle.",
+        edits: ["steep_minutes = 4", "bell_volume = 7", "keep_warm = true"],
+        versions: [["00:12", "", "−3"], ["23:20", "+4", "−2"], ["22:45", "+3", "−3"]],
+        thought: "Tired me threw it out. The one before, then.",
+      });
+      await think("Never deleting at midnight again.", 900);
+      await save();
+      await wait(600);
+    }],
+
+    ["Ready to release?", async () => {
+      open("guide.md", GUIDE, { at: TOP.length });
+      scroller.scrollTop = 0;
+      await think("Let me read it as if I were new.");
+      await followLink("Setup");
+      await think("Yes. I could follow that.", 1100);
+      await glide(scroller, rowWith("Before release"), 12, 700);
+      await think("So what’s left?", 700);
+      await tick("Build", "Run the tests", "Write the guide");
+      await think("The dark icon can wait for the next one.", 900);
+      letGo();
+      await strike("Dark icon");
+      select(text.length);
+      await save();
+      await wait(800);
+    }],
+
+    ["The power goes out", async () => {
+      open("guide.md", READY, { at: READY.indexOf("\n\n---") });
+      await think("One last line, and it’s done.", 900);
+      await type("\n\nNow start Kettle, and put the wat", 50);
+      await losePower("guide.md", "No, no, no. The power! I hadn’t saved!", "Oh, thank goodness.");
+      await type("er on.", 70);
+      await save();
+      await checkLength("Short enough to read while it boils?", "Just about. Tea first, then release.");
+    }],
+  ];
+
+  // ---- Playing it -----------------------------------------------------------------------
+
+  const STORIES = [["Studying", STUDY], ["Building", BUILD]];
+  const nav = $(".scenes");
+  const pressable = (label, action) => {
+    const node = make("button", "", label);
+    node.type = "button";
+    node.onclick = () => (setPaused(false), action());
+    return node;
+  };
+  let story = 0;
+  const choices = STORIES.map(([label], i) => pressable(label, () => play(i, 0)));
+  $(".stories").append(...choices);
+  // Both stories have as many scenes.
+  const dots = STUDY.map((_, i) => pressable("", () => play(story, i)));
+  const pause = make("button", "pause");
+  pause.type = "button";
+  function setPaused(value) {
+    paused = value;
+    pause.title = value ? "Play" : "Pause";
+    pause.setAttribute("aria-label", pause.title);
+    pause.innerHTML = `<svg viewBox="0 0 16 16"><path d="${value ? "M4.5 3v10l8-5z" : "M5 3v10M11 3v10"}"/></svg>`;
+  }
+  pause.onclick = () => setPaused(!paused);
+  setPaused(false);
+  nav.append(...dots, pause);
+
+  async function play(next, scene) {
+    run++;
+    story = next;
+    const scenes = STORIES[story][1];
+    choices.forEach((choice, i) => choice.setAttribute("aria-pressed", String(i === story)));
+    dots.forEach((dot, i) => {
+      dot.title = scenes[i][0];
+      dot.setAttribute("aria-label", scenes[i][0]);
+    });
+    try {
+      for (let i = scene; ; i = (i + 1) % scenes.length) {
+        dots.forEach((dot, k) => (k === i ? dot.setAttribute("aria-current", "step") : dot.removeAttribute("aria-current")));
+        await scenes[i][1]();
+      }
+    } catch (reason) {
+      if (reason !== STOP) throw reason;
+    }
+  }
+  play(0, 0);
+
+  // Motion was turned off part-way: leave the finished document.
+  still.onchange = () => {
+    if (!still.matches) return play(story, 0);
+    run++;
+    open("heart.md", "# The heart\nIt is *two* pumps, side by side.");
+  };
+})();
+</script>
+</body>
+</html>
